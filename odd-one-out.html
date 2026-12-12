@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Odd One Out</title>
+<meta name="claude:search" content="A fast reflex game where you spot the one imposter shape in a grid before the timer runs out. The imposter differs slightly in color, size and rotation, and each level gets harder with bigger grids, shorter timers and subtler differences. Similar to a color-blind test or spot-the-difference puzzle.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&display=swap">
+<style>
+:root{
+  --bg:#ece9f7; --panel:#ffffff; --ink:#1f1a3d; --muted:#6a6590; --line:#cfc9ea; --accent:#5a3fd6; --bad:#d6336c;
+  box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171433; --panel:#221e4a; --ink:#ede9ff; --muted:#a39cd6; --line:#3a3470; --accent:#9d8bff; --bad:#ff6b9a; color-scheme:dark;}}
+:root[data-theme="dark"]{--bg:#171433; --panel:#221e4a; --ink:#ede9ff; --muted:#a39cd6; --line:#3a3470; --accent:#9d8bff; --bad:#ff6b9a; color-scheme:dark;}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:var(--bg);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,sans-serif;display:flex;justify-content:center}
+main{width:100%;max-width:620px;padding:16px 16px 28px;display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+h1{font-size:1.5rem;font-weight:800;margin:0;letter-spacing:-.02em}
+.stats{display:flex;gap:18px;align-items:flex-end}
+.stat{display:flex;flex-direction:column;align-items:flex-end;line-height:1.1}
+.stat small{color:var(--muted);font-size:.75rem;font-weight:500}
+.stat b{font-size:1.35rem;font-variant-numeric:tabular-nums}
+.lives{display:flex;gap:5px;padding-bottom:5px}
+.lives i{width:13px;height:13px;border-radius:50%;background:var(--accent);transition:transform .25s,opacity .25s}
+.lives i.lost{opacity:.18;transform:scale(.6)}
+.timer{height:10px;border-radius:99px;background:var(--line);overflow:hidden}
+.timer div{height:100%;width:100%;background:var(--accent);transform-origin:left;border-radius:99px}
+.timer.low div{background:var(--bad)}
+.stage{position:relative}
+.board{display:grid;gap:8px;padding:12px;background:var(--panel);border:2px solid var(--line);border-radius:22px;aspect-ratio:1/1;width:100%}
+.board.shake{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+.cell{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:12px;min-width:0;min-height:0;transition:background .15s}
+.cell:hover{background:color-mix(in srgb,var(--line) 45%,transparent)}
+.cell:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+.cell svg{width:86%;height:86%;overflow:visible;pointer-events:none}
+.cell.reveal{background:color-mix(in srgb,var(--bad) 22%,transparent);outline:3px solid var(--bad);outline-offset:-3px}
+.cell.hit{background:color-mix(in srgb,var(--accent) 25%,transparent)}
+.overlay{position:absolute;inset:0;border-radius:22px;background:color-mix(in srgb,var(--bg) 92%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:12px;padding:24px;backdrop-filter:blur(5px)}
+.overlay[hidden]{display:none}
+.overlay h2{margin:0;font-size:2rem;font-weight:800;letter-spacing:-.02em}
+.overlay p{margin:0;color:var(--muted);max-width:34ch;line-height:1.45}
+.big{font-size:3rem;font-weight:800;font-variant-numeric:tabular-nums}
+button.play{font:inherit;font-weight:700;font-size:1.1rem;background:var(--accent);color:var(--bg);border:0;border-radius:14px;padding:12px 30px;cursor:pointer}
+button.play:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.hint{color:var(--muted);font-size:.85rem;text-align:center;min-height:1.2em}
+@media (prefers-reduced-motion:reduce){.board.shake{animation:none}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Odd One Out</h1>
+    <div class="stats">
+      <div class="stat"><small>Level</small><b id="lvl">1</b></div>
+      <div class="stat"><small>Score</small><b id="score">0</b></div>
+      <div class="lives" id="lives" aria-label="Lives"><i></i><i></i><i></i></div>
+    </div>
+  </header>
+  <div class="timer" id="timer"><div id="bar"></div></div>
+  <div class="stage">
+    <div class="board" id="board" role="group" aria-label="Shape grid"></div>
+    <div class="overlay" id="start">
+      <h2>Spot the imposter</h2>
+      <p>One shape is slightly off in color, size and rotation. Tap it before the bar runs out. Each level gets tougher, and you have three lives.</p>
+      <button class="play" id="go">Start</button>
+    </div>
+    <div class="overlay" id="over" hidden>
+      <h2>Time’s up</h2>
+      <div class="big" id="final">0</div>
+      <p id="summary"></p>
+      <button class="play" id="again">Play again</button>
+    </div>
+  </div>
+  <div class="hint" id="hint">Best: <span id="best">0</span></div>
+</main>
+<script>
+(function(){
+  var $=function(id){return document.getElementById(id)};
+  var board=$('board'),bar=$('bar'),timerEl=$('timer'),livesEl=$('lives').children;
+  var S={level:1,score:0,lives:3,imp:-1,deadline:0,dur:1,raf:0,locked:true,running:false};
+  var best=0;
+  try{best=parseInt(localStorage.getItem('ooo-best')||'0',10)||0}catch(e){}
+  $('best').textContent=best;
+
+  function poly(n,r,rot){var p=[];for(var i=0;i<n;i++){var a=(Math.PI*2*i/n)+rot-Math.PI/2;p.push((r*Math.cos(a)).toFixed(1)+','+(r*Math.sin(a)).toFixed(1))}return p.join(' ')}
+  function star(r){var p=[];for(var i=0;i<10;i++){var a=Math.PI*i/5-Math.PI/2,rr=i%2?r*.45:r;p.push((rr*Math.cos(a)).toFixed(1)+','+(rr*Math.sin(a)).toFixed(1))}return p.join(' ')}
+  var SHAPES=[poly(3,44,0),poly(4,44,Math.PI/4),poly(5,44,0),poly(6,44,0),star(46),poly(7,44,0)];
+  var rnd=function(a,b){return a+Math.random()*(b-a)};
+  var sign=function(){return Math.random()<.5?-1:1};
+
+  function gridSize(l){return Math.min(8,3+Math.floor((l-1)/3))}
+  function difficulty(l){return Math.max(.07,Math.pow(.9,l-1))}
+  function roundTime(l,n){return Math.max(3.5,7+n*.6-l*.22)}
+
+  function setLives(){for(var i=0;i<3;i++)livesEl[i].className=i<S.lives?'':'lost'}
+  function setHud(){$('lvl').textContent=S.level;$('score').textContent=S.score;setLives()}
+
+  function buildRound(){
+    var n=gridSize(S.level),f=difficulty(S.level),total=n*n;
+    S.imp=Math.floor(Math.random()*total);
+    board.style.gridTemplateColumns='repeat('+n+',1fr)';
+    board.style.gridTemplateRows='repeat('+n+',1fr)';
+    board.style.gap=(n>6?4:8)+'px';
+    var pts=SHAPES[Math.floor(Math.random()*SHAPES.length)];
+    var hue=Math.floor(rnd(0,360)),sat=68,lig=Math.random()<.5?52:60;
+    var baseRot=rnd(0,360);
+    var dh=(4+26*f)*sign(),dl=(2+9*f)*sign(),ds=1+(0.04+0.22*f)*sign(),dr=(3+27*f)*sign();
+    var base='hsl('+hue+','+sat+'%,'+lig+'%)';
+    var odd='hsl('+((hue+dh+360)%360)+','+sat+'%,'+Math.max(30,Math.min(78,lig+dl))+'%)';
+    var html='';
+    for(var i=0;i<total;i++){
+      var o=i===S.imp,c=o?odd:base,r=baseRot+(o?dr:0),s=o?ds:1;
+      html+='<button class="cell" data-i="'+i+'" aria-label="Shape '+(i+1)+'"><svg viewBox="-50 -50 100 100"><polygon points="'+pts+'" fill="'+c+'" stroke="'+c+'" stroke-width="6" stroke-linejoin="round" transform="rotate('+r.toFixed(1)+') scale('+s.toFixed(3)+')"/></svg></button>';
+    }
+    board.innerHTML=html;
+    S.dur=roundTime(S.level,n)*1000;
+    S.deadline=performance.now()+S.dur;
+    S.locked=false;
+    timerEl.classList.remove('low');
+    cancelAnimationFrame(S.raf);
+    S.raf=requestAnimationFrame(tick);
+  }
+
+  function tick(now){
+    if(!S.running||S.locked)return;
+    var left=S.deadline-now,p=Math.max(0,left/S.dur);
+    bar.style.transform='scaleX('+p+')';
+    timerEl.classList.toggle('low',p<.3);
+    if(left<=0){fail(-1);return}
+    S.raf=requestAnimationFrame(tick);
+  }
+
+  function shake(){board.classList.remove('shake');void board.offsetWidth;board.classList.add('shake')}
+
+  function fail(clicked){
+    if(S.locked)return;
+    S.locked=true;S.lives--;setLives();shake();
+    var cells=board.children;
+    if(cells[S.imp])cells[S.imp].classList.add('reveal');
+    if(S.lives<=0){setTimeout(end,1100)}
+    else{setTimeout(function(){S.level+=0;buildRound()},1100)}
+  }
+
+  function success(el){
+    S.locked=true;
+    var left=Math.max(0,S.deadline-performance.now())/1000;
+    S.score+=Math.round(100+left*25)*Math.ceil(S.level/3);
+    el.classList.add('hit');
+    S.level++;setHud();
+    setTimeout(buildRound,260);
+  }
+
+  board.addEventListener('click',function(e){
+    var b=e.target.closest('.cell');
+    if(!b||S.locked||!S.running)return;
+    var i=parseInt(b.getAttribute('data-i'),10);
+    if(i===S.imp)success(b);else fail(i);
+  });
+
+  function end(){
+    S.running=false;
+    if(S.score>best){best=S.score;try{localStorage.setItem('ooo-best',String(best))}catch(e){}}
+    $('best').textContent=best;
+    $('final').textContent=S.score;
+    $('summary').textContent='You reached level '+S.level+'. Best score: '+best+'.';
+    $('over').hidden=false;
+    $('again').focus();
+  }
+
+  function start(){
+    S.level=1;S.score=0;S.lives=3;S.running=true;
+    $('start').hidden=true;$('over').hidden=true;
+    setHud();buildRound();
+  }
+  $('go').addEventListener('click',start);
+  $('again').addEventListener('click',start);
+
+  // idle preview board behind the start screen
+  (function(){var n=4;board.style.gridTemplateColumns='repeat('+n+',1fr)';board.style.gridTemplateRows='repeat('+n+',1fr)';
+    var h='';for(var i=0;i<n*n;i++)h+='<div class="cell"><svg viewBox="-50 -50 100 100"><polygon points="'+SHAPES[4]+'" fill="hsl(260,68%,60%)" stroke="hsl(260,68%,60%)" stroke-width="6" stroke-linejoin="round"/></svg></div>';
+    board.innerHTML=h;})();
+})();
+</script>
+</body>
+</html>
